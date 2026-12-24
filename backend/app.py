@@ -22,7 +22,7 @@ from .mqtt import MqttPublisher
 from .reports import create_report
 from .system_info import SystemInfo
 
-VERSION = "3.1.1"
+VERSION = "3.1.2"
 
 def period_range(kind: str, value: str):
     if kind == "day":
@@ -76,6 +76,13 @@ def create_app(config_path: str):
     def status(): return jsonify(monitor.status())
     @app.get("/api/system")
     def system_status(): return jsonify(system_info.read())
+    @app.get("/api/versions")
+    def versions():
+        import platform
+        from importlib.metadata import distributions
+        packages = {dist.metadata["Name"]: dist.version for dist in distributions() if dist.metadata.get("Name")}
+        return jsonify(version=VERSION, python=platform.python_version(), packages=packages)
+
     @app.get("/api/update")
     def update_status():
         result = {"current_version": VERSION, "latest_version": None, "update_available": False, "state": "idle"}

@@ -13,10 +13,12 @@ trap 'rm -rf -- "$STAGE"' EXIT
 chmod 755 "$STAGE"
 cp -a "$SOURCE_DIR/VERSION" "$SOURCE_DIR/backend" "$SOURCE_DIR/requirements.txt" "$STAGE/"
 python3 -m venv "$STAGE/venv"
-"$STAGE/venv/bin/pip" install --upgrade pip
-"$STAGE/venv/bin/pip" install -r "$STAGE/requirements.txt"
+"$STAGE/venv/bin/pip" install --upgrade pip setuptools wheel
+"$STAGE/venv/bin/pip" install --upgrade --upgrade-strategy eager -r "$STAGE/requirements.txt"
 "$STAGE/venv/bin/python" -m pip check
 (cd "$STAGE" && venv/bin/python -c 'import backend.app, sounddevice')
+"$STAGE/venv/bin/python" -m pip list
+(cd "$STAGE" && venv/bin/python -m unittest discover -s "$SOURCE_DIR/tests")
 trap - EXIT
 if systemctl is-active --quiet noisemeter.service; then systemctl stop noisemeter.service; fi
 

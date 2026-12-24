@@ -41,6 +41,13 @@ class AuditTest(unittest.TestCase):
         self.assertAlmostEqual(m.on_measurement.call_args.args[2], m.current_leq_db)
         self.assertGreater(m.measurement_buffer[-1][2], m.current_leq_db + 2)
 
+    def test_installed_versions(self):
+        from importlib.metadata import version
+        data = self.client.get("/api/versions").get_json()
+        packages = {key.lower(): value for key, value in data["packages"].items()}
+        self.assertEqual(packages["werkzeug"], version("Werkzeug"))
+        self.assertEqual(packages["numpy"], np.__version__)
+
     def test_counts(self):
         self.assertEqual(self.client.get("/api/event-counts").json, dict(day=0, week=0, month=0, year=0))
 

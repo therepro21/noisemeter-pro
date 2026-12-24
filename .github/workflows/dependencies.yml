@@ -1,0 +1,26 @@
+name: Dependency checks
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bookworm:
+    runs-on: ubuntu-latest
+    container: python:3.11-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y libportaudio2
+      - run: |
+          python -m venv /tmp/meter
+          /tmp/meter/bin/python -m pip install -U pip setuptools wheel
+          /tmp/meter/bin/python -m pip install -U --upgrade-strategy eager -r requirements.txt
+          /tmp/meter/bin/python -m pip check
+          /tmp/meter/bin/python -m pip list
+          /tmp/meter/bin/python -m unittest discover -s tests
+      - run: |
+          python -m pip install pip-audit
+          pip-audit --path /tmp/meter/lib/python3.11/site-packages

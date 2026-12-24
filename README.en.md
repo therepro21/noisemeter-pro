@@ -1,4 +1,6 @@
-# NoiseMeter Pro 3.1.1
+# NoiseMeter Pro 3.1.2
+
+**Settings → Software update → Installed on this device** lists actual package versions. The installer upgrades direct and transitive Python dependencies within compatibility limits and tests them before switching services.
 
 [Deutsch](README.md) | [English](README.en.md)
 

@@ -219,7 +219,23 @@ $('#language-select').onchange = event => {
 };
 $('#theme-toggle').onclick = () => { document.body.dataset.theme = document.body.dataset.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('noisemeter-theme', document.body.dataset.theme); $('#theme-toggle').textContent = document.body.dataset.theme === 'dark' ? '☀' : '☾'; };
 [['open-periods','#settings'],['open-measurement','#measurement-dialog'],['open-audio','#audio-dialog'],['open-calibration','#calibration-dialog'],['open-refresh','#refresh-dialog'],['open-mqtt','#mqtt-dialog'],['open-site','#site-dialog'],['open-delete','#delete-dialog']].forEach(([button, dialog]) => { $(`#${button}`).onclick = event => { event.preventDefault(); $('#config-dialog').close(); openDialog(dialog); }; });
-$('#open-update').onclick = async event => { event.preventDefault(); $('#config-dialog').close(); $('#install-update').disabled = true; $('#update-dialog').showModal(); try { const value = await api('/api/update'); if (value.state === 'running') return setText('#update-status', ui('Installation läuft …','Installing …'));
+async function showVersions() {
+  const panel = $('#installed-versions');
+  panel.textContent = t('loading');
+  try {
+    const data = await api('/api/versions');
+    const summary = document.createElement('summary');
+    summary.textContent = ui('Installiert auf diesem Gerät', 'Installed on this device') + ' · NoiseMeter Pro ' + data.version;
+    const table = document.createElement('table');
+    for (const [name, version] of [['Python', data.python], ...Object.entries(data.packages).sort(([a],[b]) => a.localeCompare(b))]) {
+      const row = table.insertRow();
+      row.insertCell().textContent = name;
+      row.insertCell().textContent = version;
+    }
+    panel.replaceChildren(summary, table);
+  } catch { panel.textContent = t('loadFailed'); }
+}
+$('#open-update').onclick = async event => { event.preventDefault(); $('#config-dialog').close(); $('#install-update').disabled = true; $('#update-dialog').showModal(); showVersions(); try { const value = await api('/api/update'); if (value.state === 'running') return setText('#update-status', ui('Installation läuft …','Installing …'));
     if (value.check_error) throw Error(value.check_error);
     $('#update-status').textContent = value.update_available ? ui(`Version ${value.latest_version} ist verfügbar. Installiert: ${value.current_version}.`,`Version ${value.latest_version} is available. Installed: ${value.current_version}.`) : ui(`Installierte Version ${value.current_version} ist aktuell.`,`Installed version ${value.current_version} is up to date.`); $('#install-update').disabled = !value.update_available; if(value.state==='failed') $('#update-status').textContent += ui(' Letztes Update fehlgeschlagen.',' Last update failed.'); } catch (_) { $('#update-status').textContent = ui('Updateprüfung nicht möglich.','Could not check for updates.'); } };
 $('#open-microphone').onclick = event => { event.preventDefault(); $('#config-dialog').close(); Promise.all([loadConfig(), loadMicrophones()]).then(() => $('#microphone-dialog').showModal()); };
