@@ -171,19 +171,28 @@ class NoiseMonitor:
             with sd.InputStream(device=audio.get("device"), samplerate=self.rate, channels=self.channels,
                                 blocksize=self.blocksize, dtype="float32", callback=self._callback):
                 with self.lock:
-                    self.device_available, self.device_error = True, None
+                    self.device_available, self.device_error = False, None
                 LOG.info("Audio monitor started")
                 while self.running:
-                    try: block = self.samples.get(timeout=1)
-                    except queue.Empty: continue
+                    try: block = self.samples.get(timeout=max(2, 4 * self.blocksize / self.rate))
+                    except queue.Empty:
+                        if not self.running:
+                            break
+                        raise RuntimeError("Audio input timed out")
                     self._process(block)
         except Exception as error:
             with self.lock:
                 self.device_available, self.device_error = False, str(error)
-                self.current_db, self.last_update, self.recording = 0.0, None, None
+                self.current_db, self.last_update = 0.0, None
             LOG.exception("Audio monitor stopped due to input error")
             self.running = False
         finally:
+            with self.lock:
+                self.device_available = False
+                self.current_spectrum = None
+                self.last_update = None
+            self.ring.clear()
+            self.reset_measurement_response()
             if self.recording:
                 try: self._finish_recording()
                 except Exception: LOG.exception("Could not finish active event during shutdown")
@@ -201,6 +210,7 @@ class NoiseMonitor:
         self.measurement_blocks += 1
         live_leq = 10 * np.log10(sum(self.leq_window) / len(self.leq_window))
         with self.lock:
+            self.device_available = True
             self.spectrum_sequence += 1
             spectrum["sequence"] = self.spectrum_sequence
             self.current_db, self.current_uncalibrated_db, self.current_leq_db = db_value, uncalibrated_db, live_leq

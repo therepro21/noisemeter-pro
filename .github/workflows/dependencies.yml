@@ -9,14 +9,22 @@ permissions:
   contents: read
 jobs:
   bookworm:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-latest]
+        packages: [release, latest]
+    runs-on: ${{ matrix.runner }}
     container: python:3.11-bookworm
     steps:
       - uses: actions/checkout@v4
-      - run: apt-get update && apt-get install -y libportaudio2
+      - run: apt-get update && apt-get install -y libportaudio2 ffmpeg
       - run: |
           python -m venv /tmp/meter
           /tmp/meter/bin/python -m pip install -U pip setuptools wheel
+          if [ "${{ matrix.packages }}" = release ]; then
+            export PIP_CONSTRAINT="$PWD/constraints-bookworm.txt"
+          fi
           /tmp/meter/bin/python -m pip install -U --upgrade-strategy eager -r requirements.txt
           /tmp/meter/bin/python -m pip check
           /tmp/meter/bin/python -m pip list
