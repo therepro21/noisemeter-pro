@@ -92,6 +92,10 @@ class Database:
                 event["audio_files"] = files.get(event["id"]) or [event["filename"]]
             return events
 
+    def event_count(self, start: str, end: str) -> int:
+        with self.connection() as db:
+            return db.execute("SELECT COUNT(*) FROM events WHERE occurred_at >= ? AND occurred_at < ?", (start, end)).fetchone()[0]
+
     def summary(self, start: str, end: str):
         with self.connection() as db:
             event_summary = dict(db.execute("""SELECT COUNT(*) event_count, COALESCE(MAX(peak_db),0) peak_db,

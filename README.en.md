@@ -1,4 +1,4 @@
-# NoiseMeter Pro 3.1
+# NoiseMeter Pro 3.1.1
 
 [Deutsch](README.md) | [English](README.en.md)
 

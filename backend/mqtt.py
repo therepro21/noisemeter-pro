@@ -24,7 +24,8 @@ class MqttPublisher:
             return
         try:
             import paho.mqtt.client as mqtt
-            self.client = mqtt.Client(client_id=self.config.get("client_id", "noisemeter-pro"))
+            self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.config.get("client_id", "noisemeter-pro"))
+            self.client.max_queued_messages_set(32)
             if self.config.get("username"):
                 self.client.username_pw_set(self.config["username"], self.config.get("password", ""))
             self.client.on_connect = self._connected
@@ -62,11 +63,12 @@ class MqttPublisher:
             self.connected = False
             return
         self.connected = True
+        self.last_current = self.last_peaks = float("-inf")
         LOG.info("Connected to MQTT broker")
         device = {"identifiers": ["noisemeter_pro"], "name": "NoiseMeter Pro", "manufacturer": "therepro21", "model": "NoiseMeter Pro"}
         sensors = [
             ("current_db", "Aktueller Schallpegel", "dB", "measurement"),
-            ("current_leq_db", "LAeq 60 Sekunden", "dB", "measurement"),
+            ("current_leq_db", "Leq 60 Sekunden", "dB", "measurement"),
             ("daily_peak_db", "Tageshöchstwert", "dB", "measurement"),
             ("weekly_peak_db", "Wochenhöchstwert", "dB", "measurement"),
             ("monthly_peak_db", "Monatshöchstwert", "dB", "measurement"),
@@ -91,7 +93,7 @@ class MqttPublisher:
         LOG.warning("Disconnected from MQTT broker: %s", args[-1] if args else "unknown")
 
     def publish_measurement(self, timestamp: str, db_value: float, leq_db: float):
-        if not self.client:
+        if not self.client or not self.connected:
             return
         qos, retain = int(self.config.get("qos", 0)), bool(self.config.get("retain", True))
         now = time.monotonic()

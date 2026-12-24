@@ -22,7 +22,7 @@ from .mqtt import MqttPublisher
 from .reports import create_report
 from .system_info import SystemInfo
 
-VERSION = "3.1.0"
+VERSION = "3.1.1"
 
 def period_range(kind: str, value: str):
     if kind == "day":
@@ -62,6 +62,7 @@ def _version_tuple(value: str):
 def create_app(config_path: str):
     config = load_config(config_path)
     app = Flask(__name__); app.config["SECRET_KEY"] = config["web"]["secret_key"]
+    app.config["MAX_CONTENT_LENGTH"] = 24 * 1024 * 1024
     database = Database(config["storage"]["database"]); monitor = NoiseMonitor(config, database)
     mqtt = MqttPublisher(config["mqtt"], database); monitor.on_measurement = mqtt.publish_measurement
     mqtt.start()
@@ -78,7 +79,7 @@ def create_app(config_path: str):
     @app.get("/api/update")
     def update_status():
         result = {"current_version": VERSION, "latest_version": None, "update_available": False, "state": "idle"}
-        status_file = Path("/var/lib/noisemeter/update-status.json")
+        status_file = Path("/run/noisemeter-update-status.json")
         if status_file.is_file():
             try: result.update(json.loads(status_file.read_text(encoding="utf-8")))
             except (OSError, ValueError): pass
@@ -107,7 +108,7 @@ def create_app(config_path: str):
     def event_counts():
         today = date.today(); week = today - timedelta(days=today.weekday()); month = today.replace(day=1); year = today.replace(month=1, day=1)
         ranges = {"day": (today, today + timedelta(days=1)), "week": (week, week + timedelta(days=7)), "month": (month, (month.replace(day=28) + timedelta(days=4)).replace(day=1)), "year": (year, year.replace(year=year.year + 1))}
-        return jsonify({name: database.summary(start.isoformat(), end.isoformat())["event_count"] for name, (start, end) in ranges.items()})
+        return jsonify({name: database.event_count(start.isoformat(), end.isoformat()) for name, (start, end) in ranges.items()})
     @app.get("/api/events")
     def events():
         kind, value = request.args.get("kind", "day"), request.args.get("date", date.today().isoformat())
@@ -139,7 +140,7 @@ def create_app(config_path: str):
     @app.get("/audio/<path:filename>")
     def audio(filename): return send_from_directory(config["storage"]["audio_dir"], filename, conditional=True)
     @app.get("/api/config")
-    def get_config(): return jsonify({"site_name": config["site_name"], "site_data": config.get("site_data", {}), "version": "3.1.0", "web": {"refresh_seconds": config["web"].get("refresh_seconds", 5)}, "periods": config["periods"], "audio": {k: config["audio"].get(k) for k in ("calibration_offset_db", "device", "microphone_name", "mp3_bitrate_kbps", "calibration_file", "calibration_files", "calibration_angle", "calibration_graphic", "manual_calibration_db", "weighting", "time_weighting", "pre_roll_seconds", "post_roll_seconds")}, "input_gain": monitor.status()["input_gain"], "calibration": monitor.calibration.metadata(), "storage": {"retention_days": config["storage"]["retention_days"]}, "mqtt": {**{k: config["mqtt"].get(k) for k in ("enabled", "host", "port", "username", "client_id", "keepalive", "qos", "retain", "tls_enabled", "tls_ca_file", "discovery_prefix", "base_topic")}, "has_password": bool(config["mqtt"].get("password")), "connected": app.extensions["mqtt"].connected}})
+    def get_config(): return jsonify({"site_name": config["site_name"], "site_data": config.get("site_data", {}), "version": VERSION, "web": {"refresh_seconds": config["web"].get("refresh_seconds", 5)}, "periods": config["periods"], "audio": {k: config["audio"].get(k) for k in ("calibration_offset_db", "device", "microphone_name", "mp3_bitrate_kbps", "calibration_file", "calibration_files", "calibration_angle", "calibration_graphic", "manual_calibration_db", "weighting", "time_weighting", "pre_roll_seconds", "post_roll_seconds")}, "input_gain": monitor.status()["input_gain"], "calibration": monitor.calibration.metadata(), "storage": {"retention_days": config["storage"]["retention_days"]}, "mqtt": {**{k: config["mqtt"].get(k) for k in ("enabled", "host", "port", "username", "client_id", "keepalive", "qos", "retain", "tls_enabled", "tls_ca_file", "discovery_prefix", "base_topic")}, "has_password": bool(config["mqtt"].get("password")), "connected": app.extensions["mqtt"].connected}})
     @app.get("/api/audio-devices")
     def audio_devices():
         try:
@@ -265,7 +266,17 @@ def create_app(config_path: str):
             angle = str(config["audio"].get("calibration_angle", "0"))
             config["audio"]["calibration_file"] = bundle["files"][angle]
         else:
-            uploaded.save(target_dir / filename)
+            from .calibration import CalibrationProfile
+            with tempfile.TemporaryDirectory(dir=target_dir) as temporary:
+                candidate = Path(temporary) / filename
+                uploaded.save(candidate)
+                profile = CalibrationProfile()
+                profile.load(str(candidate))
+                if not profile.loaded:
+                    abort(400, "Ungültige Frequenzdaten")
+                candidate.replace(target_dir / filename)
+            config["audio"]["calibration_files"] = {"0": None, "90": None}
+            config["audio"]["calibration_graphic"] = None
             config["audio"]["calibration_file"] = filename
         monitor.reload_calibration(); save_config(config_path, config)
         return jsonify({"ok": True, "filename": config["audio"]["calibration_file"], "files": config["audio"].get("calibration_files"), "graphic": config["audio"].get("calibration_graphic")})
@@ -276,6 +287,9 @@ def create_app(config_path: str):
             settings = {"enabled": bool(payload.get("enabled", False)), "host": str(payload["host"]).strip(), "port": int(payload["port"]), "username": str(payload.get("username", "")), "client_id": str(payload.get("client_id", "noisemeter-pro")).strip(), "keepalive": int(payload.get("keepalive", 60)), "qos": int(payload.get("qos", 0)), "retain": bool(payload.get("retain", True)), "tls_enabled": bool(payload.get("tls_enabled", False)), "tls_ca_file": str(payload.get("tls_ca_file", "")).strip(), "discovery_prefix": str(payload.get("discovery_prefix", "homeassistant")).strip("/"), "base_topic": str(payload.get("base_topic", "noisemeter")).strip("/")}
         except (KeyError, TypeError, ValueError): abort(400, "Ungültige MQTT-Einstellungen")
         if not settings["host"] or not settings["client_id"] or not settings["base_topic"] or not 1 <= settings["port"] <= 65535 or not 10 <= settings["keepalive"] <= 3600 or settings["qos"] not in (0, 1, 2): abort(400, "Ungültige MQTT-Einstellungen")
+        for key in ("base_topic", "discovery_prefix"):
+            if not settings[key].strip() or any(c in settings[key] for c in ("+", "#", "\x00")):
+                abort(400, "Ungültiges MQTT-Topic")
         password = payload.get("password")
         settings["password"] = config["mqtt"].get("password", "") if password in (None, "") else str(password)
         app.extensions["mqtt"].stop()
@@ -349,6 +363,8 @@ def main():
         app.run(host=app.extensions["nm_config"]["web"]["host"], port=int(app.extensions["nm_config"]["web"]["port"]), threaded=True)
     finally:
         monitor.stop()
+        app.extensions["mqtt"].stop()
+
 def _install_calibration_zip(stream, target_dir: Path):
     """Validate then replace a 0/90-degree SEN calibration bundle."""
     with zipfile.ZipFile(stream) as archive:

@@ -8,7 +8,6 @@ import queue
 import re
 import subprocess
 import threading
-import time
 
 import numpy as np
 import sounddevice as sd
@@ -24,11 +23,9 @@ class NoiseMonitor:
         audio = config["audio"]
         self.rate, self.channels = int(audio["sample_rate"]), int(audio["channels"])
         self.blocksize = max(1, int(self.rate * float(audio["block_seconds"])))
-        self.pre_blocks = max(1, round(float(audio["pre_roll_seconds"]) * self.rate / self.blocksize))
+        self.pre_blocks = round(float(audio["pre_roll_seconds"]) * self.rate / self.blocksize)
         self.post_blocks = max(1, round(float(audio["post_roll_seconds"]) * self.rate / self.blocksize))
-        self.ring = deque(maxlen=self.pre_blocks)
-        self.energy_ring = deque(maxlen=self.pre_blocks)
-        self.spectrum_energy_ring = deque(maxlen=self.pre_blocks)
+        self.ring = deque(maxlen=self.pre_blocks + 1)
         self.samples = queue.Queue(maxsize=64)
         self.current_db, self.last_update, self.running = 0.0, None, False
         self.current_uncalibrated_db, self.current_leq_db = 0.0, None
@@ -37,7 +34,6 @@ class NoiseMonitor:
         self.lock = threading.Lock()
         self.thread = None
         self.recording = None
-        self.last_measurement = 0.0
         self.on_measurement = None
         self.last_retention_check = None
         self.smoothed_energy = None
@@ -153,7 +149,7 @@ class NoiseMonitor:
         block_leq = base + manual + 10 * np.log10(max(energy, 1e-24))
         spectrum = {
             "frequencies": [round(float(value), 1) for value in frequencies],
-            "levels_db": [round(base + manual + 10 * np.log10(max(float(value), 1e-24)), 1) for value in band_energies],
+            "levels_db": np.round(base + manual + 10 * np.log10(np.maximum(band_energies, 1e-24)), 1).tolist(),
             "dominant_hz": round(dominant_hz, 1) if dominant_hz is not None else None,
             "interval_seconds": round(len(block) / self.rate, 3),
         }
@@ -210,18 +206,26 @@ class NoiseMonitor:
             self.current_db, self.current_uncalibrated_db, self.current_leq_db = db_value, uncalibrated_db, live_leq
             self.current_spectrum = spectrum
             self.last_update = now.isoformat(timespec="seconds")
+        audio = self.config["audio"]
+        pre = round(float(audio["pre_roll_seconds"]) * self.rate / self.blocksize)
+        if self.ring.maxlen != pre + 1:
+            self.ring = deque(self.ring, maxlen=pre + 1)
+        self.post_blocks = round(float(audio["post_roll_seconds"]) * self.rate / self.blocksize)
         self.ring.append(block)
-        self.energy_ring.append(block_energy)
-        self.spectrum_energy_ring.append(spectrum_energies)
-        if time.monotonic() - self.last_measurement >= 1:
+        if self.measurement_blocks * self.blocksize >= self.rate:
             interval_leq = 10 * np.log10(self.measurement_energy / max(self.measurement_blocks, 1))
             timestamp = now.isoformat(timespec="seconds")
             self._buffer_measurement(timestamp, db_value, interval_leq)
             if self.on_measurement:
-                self.on_measurement(timestamp, db_value, interval_leq)
+                try:
+                    self.on_measurement(timestamp, db_value, live_leq)
+                except Exception:
+                    LOG.exception("Measurement publishing failed")
             self.measurement_energy, self.measurement_blocks = 0.0, 0
-            self.last_measurement = time.monotonic()
         if self.recording:
+            if not self.post_blocks and db_value < float(self.recording["period"]["threshold_db"]):
+                self._finish_recording()
+                return
             self._write_audio_block(self.recording, block)
             self.recording["peak"] = max(self.recording["peak"], db_value)
             threshold = float(self.recording["period"]["threshold_db"])
@@ -233,7 +237,7 @@ class NoiseMonitor:
                 self.recording["remaining"] = self.post_blocks
             else:
                 self.recording["remaining"] -= 1
-            if self.recording["remaining"] <= 0: self._finish_recording()
+            if self.post_blocks and self.recording["remaining"] <= 0: self._finish_recording()
             return
         period = self._active_period(now)
         if period and db_value >= float(period["threshold_db"]):
@@ -266,7 +270,7 @@ class NoiseMonitor:
         """Open an MP3 encoder for one bounded segment; raw audio is never accumulated in RAM."""
         record["segment_number"] += 1
         started = record["started"]
-        stamp = started.strftime("%Y-%m-%d_%H-%M-%S")
+        stamp = started.strftime("%Y-%m-%d_%H-%M-%S_%f")
         relative = Path(started.strftime("%Y")) / started.strftime("%m") / f"{stamp}_Teil-{record['segment_number']:03d}.mp3"
         target = Path(self.config["storage"]["audio_dir"]) / relative
         target.parent.mkdir(parents=True, exist_ok=True)

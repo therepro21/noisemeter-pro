@@ -43,6 +43,8 @@ class CalibrationProfile:
             if not line or line.startswith("#"):
                 continue
             lower = line.lower()
+            if source.suffix.lower() == ".csv" and ";" not in line and len(line.split()) == 1:
+                line = line.replace(",", " ")
             values = re.findall(NUMBER, line.replace(",", "."))
             if lower.startswith("sensitivity") and values:
                 self.sensitivity_mv_pa = float(values[-1])
@@ -93,10 +95,10 @@ class CalibrationProfile:
         spectrum = np.fft.rfft(mono)
         length = len(mono)
         calibrated_gain = self._gain(length, rate, weighting, True)
-        calibrated = self._spectrum_rms(spectrum, calibrated_gain, length)
         uncalibrated = self._spectrum_rms(spectrum, self._gain(length, rate, weighting, False), length)
         frequencies, centers, band_indexes, valid, factors = self._spectrum_layout(length, rate, band_count)
         bin_energies = np.square(np.abs(spectrum * calibrated_gain), dtype=np.float64) * factors / (length * length)
+        calibrated = float(np.sqrt(bin_energies.sum()))
         band_energies = np.bincount(band_indexes[valid], weights=bin_energies[valid], minlength=band_count)
         audible = (frequencies >= 20.0) & (frequencies <= min(20000.0, rate / 2))
         dominant_hz = float(frequencies[np.argmax(np.where(audible, bin_energies, -1.0))]) if np.any(audible) else None
