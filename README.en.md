@@ -1,6 +1,6 @@
 # NoiseMeter Pro 3.1.2
 
-**Settings → Software update → Installed on this device** lists actual package versions. The installer upgrades direct and transitive Python dependencies within compatibility limits and tests them before switching services.
+**Settings → Software update → Installed on this device** lists actual package versions. The installer uses `constraints-bookworm.txt`. GitHub also tests newer versions on ARM64 and x64. An active recording blocks the switch. If the microphone was active, startup checks require fresh readings. A failed startup check restores the previous application.
 
 [Deutsch](README.md) | [English](README.en.md)
 

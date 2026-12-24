@@ -1,6 +1,6 @@
 # NoiseMeter Pro 3.1.2
 
-Unter **Einstellungen → Software-Update → Installiert auf diesem Gerät** stehen die tatsächlichen Paketversionen. Der Installer aktualisiert direkte und indirekte Python-Abhängigkeiten innerhalb der Kompatibilitätsgrenzen und testet sie vor dem Dienstwechsel.
+Unter **Einstellungen → Software-Update → Installiert auf diesem Gerät** stehen die tatsächlichen Paketversionen. Der Installer verwendet die Paketstände aus `constraints-bookworm.txt`. GitHub prüft parallel neuere Versionen auf ARM64 und x64. Während einer erkannten Aufnahme bricht das Update vor dem Dienstwechsel ab. Bei zuvor aktivem Mikrofon prüft der Installer nach dem Start, ob neue Messwerte ankommen. Bei fehlgeschlagener Startprüfung wird die vorherige Programmversion wieder gestartet.
 
 [Deutsch](README.md) | [English](README.en.md)
 
